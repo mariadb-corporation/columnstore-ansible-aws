@@ -24,7 +24,9 @@
     - name: Check if internal EFS is currently mounted
       shell: 'grep -qE " /var/lib/columnstore/data1 nfs4 " /proc/mounts'
       register: mount_output
-      ignore_errors: true
+      # rc 1 = not mounted (expected on fresh deploy); only rc > 1 is a real error
+      failed_when: mount_output.rc > 1
+      changed_when: false
 
     - name: Force unmount internal EFS if already mounted
       command: umount -fn /var/lib/columnstore/data1

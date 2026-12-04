@@ -107,12 +107,6 @@
       value: 'ON'
       login_unix_socket: '{{ mariadb_socket }}'
 
-  - name: "Updating Columnstore.xml With Cross Engine Support User"
-    command: mcsSetConfig CrossEngineSupport User '{{ cej_user }}'
-
-  - name: "Updating Columnstore.xml With Cross Engine Support Password"
-    command: mcsSetConfig CrossEngineSupport Password '{{ cej_pass }}'
-
 - hosts: "replicas"
   become: yes
   become_user: root
@@ -180,6 +174,44 @@
     with_items: "{{ (cluster_info.stdout | from_json).keys() | reject('equalto', 'timestamp') | reject('equalto', 'num_nodes') | list }}"
     when: cluster_num_nodes | int > 0
 
+  # Must run after node removal (CMAPI may rewrite Columnstore.xml) and before
+  # node add, so CMAPI distributes these values to every node it adds.
+  - name: "Updating Columnstore.xml With Cross Engine Support Host"
+    command: mcsSetConfig CrossEngineSupport Host 127.0.0.1
+
+  - name: "Updating Columnstore.xml With Cross Engine Support User"
+    command: mcsSetConfig CrossEngineSupport User '{{ cej_user }}'
+
+  - name: "Updating Columnstore.xml With Cross Engine Support Password"
+    command: mcsSetConfig CrossEngineSupport Password '{{ cej_pass }}'
+    no_log: true
+
   - name: "Adding Nodes To ColumnStore Cluster"
     shell: mcs cluster node add --node {{ hostvars[item].private_ip }}
     with_items: "{{ groups['all'] | reject('search', '^mx') | reject('equalto', 'devhost') | list }}"
+
+- hosts: "primary,replicas"
+  become: yes
+  become_user: root
+  vars_files:
+    - '../inventory/group_vars/distro/{{ ansible_distribution|lower }}{{ ansible_distribution_major_version }}.yml'
+
+  tasks:
+
+  - name: "Reading Cross Engine Support Settings From Columnstore.xml"
+    command: mcsGetConfig CrossEngineSupport {{ item }}
+    loop: [Host, User]
+    register: cej_config
+    changed_when: false
+
+  - name: "Verifying Cross Engine Support Settings"
+    assert:
+      that:
+        - cej_config.results[0].stdout | trim == '127.0.0.1'
+        - cej_config.results[1].stdout | trim == cej_user
+      fail_msg: "CrossEngineSupport not set on {{ inventory_hostname }}: Host='{{ cej_config.results[0].stdout }}', User='{{ cej_config.results[1].stdout }}'"
+
+  - name: "Verifying '{{ cej_user }}'@'127.0.0.1' Can Log In"
+    command: mariadb -h 127.0.0.1 -u '{{ cej_user }}' -p'{{ cej_pass }}' -sN -e "SELECT 1"
+    changed_when: false
+    no_log: true

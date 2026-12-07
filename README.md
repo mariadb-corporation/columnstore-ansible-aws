@@ -9,89 +9,128 @@ MariaDB ColumnStore is designed for big data scaling to process petabytes of dat
 
 This is a [Terraform](https://www.terraform.io/) and [Ansible](https://www.ansible.com/) project to provision a **high availability** [MariaDB ColumnStore](https://mariadb.com/docs/features/mariadb-enterprise-columnstore/#mariadb-enterprise-columnstore) deployment on [Amazon Web Services](https://aws.amazon.com/). This automation project will create the following system:
 
-*   3 **MariaDB** Nodes For Durability & Performance
-*   1 **S3** Bucket For Object Storage (Data)
-*   1 **Multi-Attach** [io2 SSD GFS2 Volume](https://github.com/aws-samples/clustered-storage-gfs2) (Shared Metadata)
-*   2 **MaxScale** Nodes For High Availability
+*   **MariaDB ColumnStore** nodes (`mcs1`, `mcs2`, ... — 3 by default, `num_columnstore_nodes`)
+*   **MaxScale** nodes for high availability (`mx1`, `mx2`, ... — 2 by default, `num_maxscale_instances`)
+*   ColumnStore data storage, one of:
+    *   1 **S3** bucket for object storage (default, `use_s3 = true`)
+    *   1 internal **EFS** volume (`use_s3 = false`)
+*   Optional: a developer **shared EFS** volume for syncing source code between your dev host and the cluster nodes (`create_shared_efs`). It is not used for ColumnStore data.
+*   Optional: **Sentry** integration for CMAPI (`sentry_dsn`)
 
 ## Prerequisites:
 
-*   [Amazon Web Services (AWS) Account](https://aws.amazon.com/)
-*   [Install Terraform](https://www.terraform.io) *<sup>†</sup>*
-*   [Install Ansible](https://docs.ansible.com/ansible/latest/installation_guide/intro_installation.html#installing-ansible-with-pip) *<sup>‡</sup>*
+*   [Amazon Web Services (AWS) Account](https://aws.amazon.com/) (access keys or an AWS SSO profile)
+*   [Install Terraform](https://developer.hashicorp.com/terraform/install)
+*   [Install Ansible](https://docs.ansible.com/ansible/latest/installation_guide/intro_installation.html)
+*   `jq`
 *   [MariaDB Enterprise Token](https://customers.mariadb.com/downloads/token/)
 
-*<sup>†</sup> Requires Terraform v0.14.4 or above.*
-*<sup>‡</sup> Requires Full Ansible 2.10.5 or above. (Not Ansible-Core)*
+The AWS CLI is installed by `kickstart.sh` if it is missing.
 
 ## Instructions:
 
 Open a terminal window and clone the repository:
 
-1.  `git clone https://github.com/mariadb-corporation/columnstore-ansible.git`
-2.  `cd` into the newly cloned folder
-3.  `./kickstart.sh` This script will help you fill in the required Terraform variables (AWS credentials, distro, etc). It will create a `terraform.tfvars` file with the variables you provided.
-4.  You can manually edit the `terraform.tfvars` file to change any of the variables that were not set by `kickstart.sh`. See `variables.tf` for variable descriptions.
-5.  `./deploy.sh` This script will call Terraform to create the infrastructure and then Ansible to provision the nodes. Please note that if Terraform already has the infrastructure created, `deploy.sh` will DESTROY the existing infrastructure and create a new one.
+1.  `git clone https://github.com/mariadb-corporation/columnstore-ansible-aws.git`
+2.  `cd columnstore-ansible-aws`
+3.  `./kickstart.sh` This interactive script fills in the Terraform variables and writes them to `terraform.tfvars`. It walks you through:
+    *   AWS credentials / profile (including SSO login)
+    *   Linux distribution (AMI) and deployment prefix
+    *   MariaDB Server / ColumnStore version (see [Custom versions and CI builds](#custom-versions-and-ci-builds))
+    *   EC2 key pair (existing or newly created)
+    *   Optional developer shared EFS
+    *   MariaDB Enterprise token
+    *   S3 or internal EFS for ColumnStore data
+    *   VPC, subnet and security group
+    *   Number of ColumnStore and MaxScale nodes, instance sizes, root volume size
+    *   Random passwords for any credentials that are not set
 
-When the playbook completes, it will also create `connect.sh` in the current directory. This script will allow you to connect to the created nodes by name (e.g. `./connect.sh mcs1`).
+    At the end it offers to run `./deploy.sh` for you.
+4.  You can manually edit `terraform.tfvars` to change any variable that `kickstart.sh` did not ask about. See `variables.tf` and `.tfvars.sample` for descriptions and defaults.
+5.  `./deploy.sh` runs `terraform init`, `plan` and `apply`, then `ansible-playbook provision.yml`, and finally prints the public addresses of the ColumnStore and MaxScale nodes. **If Terraform already manages resources, `deploy.sh` DESTROYS them first and creates a new cluster.**
+
+When the playbook completes, it creates `connect.sh` in the project directory. Use it to reach the nodes by name:
+
+```
+./connect.sh                      # list available hosts
+./connect.sh mcs1                 # ssh into a node
+./connect.sh mcs1 <command>       # run a command on a node
+./connect.sh mcs1 -c <remote_path> <local_path>   # copy a file from the node via scp
+```
 
 Further information can be found on our [official deployment guide](https://mariadb.com/docs/deploy/enterprise-multi-columnstore/).
+
+## Custom versions and CI builds
+
+By default ColumnStore is installed from the MariaDB Enterprise repository, using `mariadb_version` (default `11.4`) and `maxscale_version` (default `latest`).
+
+To install a specific version, set `cs_package_manager_custom_version`. It is passed to [`cs_package_manager.sh`](https://github.com/mariadb-corporation/mariadb-columnstore-engine/blob/stable-23.10/cmapi/scripts/cs_package_manager.sh) `install`:
+
+*   Enterprise release: `enterprise 10.6.12-8`
+*   CI/dev build: `dev stable-23.10 cron/1443` (`dev <branch> <build>`)
+
+CI builds also need:
+
+*   `dev_drone_key`: the key used to access CI build packages.
+*   `cs_package_manager_dev_product`: the server product path inside the CI build, e.g. `10.6-enterprise` (default), `11.4-enterprise` or `11.8-enterprise`.
+
+`kickstart.sh` asks for both when you enter a `dev ...` version.
+
+## Supported distributions
+
+`kickstart.sh` offers these AMIs (region `us-west-2`):
+
+AMI OS|AMI ID|
+---|---|
+Ubuntu 24.04|ami-05f991c49d264708f|
+Ubuntu 22.04|ami-0ec1bf4a8f92e7bd1|
+Ubuntu 20.04|ami-01f99b4d609a9f41e|
+Rocky 9|ami-0adebe3adcec1fa34|
+Rocky 8|ami-0f74cc83310468775|
+Debian 12|ami-03420506796dd6873|
 
 ## Possible Problems
 * If you get an error like `Failed to update apt cache: E:Failed to fetch https://dlm.mariadb.com/repo/<token>/<rest_of_url>  403  Forbidden` when provisioning, you'll have to follow that link and accept the terms and conditions, then re-run `deploy.sh`.
 
-## Current Approved AWS Image(s)
-AMI OS|AMI ID|Region|Zone|
----|---|---|---|
-CentOS 7|ami-0bc06212a56393ee1|us-west-2|us-west-2c|
-
 ## MCS Command-line Instructions
 
-From your primary node:
+From any ColumnStore node (`mcs help-all` shows every command):
 
-##### Set API Code:
+##### Set API Key:
 
-``` mcs cluster set api-key --key <api_key>```
+```mcs set api-key --key <api_key>```
 
 ###### Get Status:
 
-```mcs cluster status```
+```mcs status```
 
 ###### Start Cluster:
 
-```mcs cluster start```
+```mcs start```
 
 ###### Stop Cluster:
 
-```mcs cluster stop```
+```mcs stop```
+
+###### Restart Cluster:
+
+```mcs restart```
 
 ###### Add Node:
 
-```mcs cluster node add --node <node>```
+```mcs node add --node <node>```
 
 ###### Remove Node:
 
-```mcs cluster node remove --node <node>```
+```mcs node remove --node <node>```
 
 ###### Mode Set Read Only:
 
-```mcs cluster set mode --mode readonly```
+```mcs set mode --mode readonly```
 
 ###### Mode Set Read/Write:
 
-```mcs cluster set mode --mode readwrite```
-
-## Other CLI Tools
-
-*   `core`  Change directory to /var/log/mariadb/columnstore/corefiles
-*   `dbrm` Change directory to /var/lib/columnstore/data1/systemFiles/dbrm
-*   `extentSave` Backup extent map
-*   `tcrit` Tail crit.log
-*   `tdebug` Tail debug.log
-*   `terror` Tail error.log
-*   `tinfo` Tail info.log
-*   `twarning` Tail warning.log
+```mcs set mode --mode readwrite```
 
 
 ## REST-API Instructions

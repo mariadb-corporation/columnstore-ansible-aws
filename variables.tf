@@ -262,6 +262,12 @@ variable "cs_package_manager_custom_version" {
   default = ""
 }
 
+# Server product path for dev/CI builds, passed to cs_package_manager as --product
+variable "cs_package_manager_dev_product" {
+  type    = string
+  default = "10.6-enterprise"
+}
+
 variable "dev_drone_key" {
   type    = string
   description = "Path prefix for dev builds"

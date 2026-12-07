@@ -1140,7 +1140,7 @@ propose_change_value "deployment_prefix" false "Enter a unique prefix for this d
 
 echo ""
 note "You can set a custom MariaDB Server/ColumnStore version via cs_package_manager_custom_version."
-note "Example for CI/dev builds:   dev stable-23.10 cron/1443"
+note "Example for CI/dev builds:   dev stable-23.10 cron/1443 (server product, e.g. 10.6-enterprise, is asked next)"
 note "Example for Enterprise:      enterprise 10.6.12-8"
 propose_change_value "cs_package_manager_custom_version" false "Enter custom version for cs_package_manager (leave blank for default)"
 echo ""
@@ -1157,6 +1157,12 @@ if [ -n "$cv" ]; then
             echo "dev_drone_key is already set to: $(mask_value "$ddk")"
             propose_change_value "dev_drone_key" true "Enter new dev_drone_key or press Enter to keep current"
         fi
+
+        note "CI builds contain packages for several MariaDB Server versions (e.g. 10.6-enterprise, 11.4-enterprise, 11.8-enterprise)."
+        if [ -z "$(get_current_var_value "cs_package_manager_dev_product")" ]; then
+            set_var_value "cs_package_manager_dev_product" "10.6-enterprise"
+        fi
+        propose_change_value "cs_package_manager_dev_product" false "Enter server product path for the CI build"
     fi
 
 fi

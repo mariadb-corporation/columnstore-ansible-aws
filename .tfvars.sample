@@ -99,6 +99,9 @@ reboot = true
 # Arguments for cs_package_manager to install a specific version (e.g. "dev brunch cron/32655")
 cs_package_manager_custom_version = ""
 
+# Server product path for dev/CI builds (e.g. "10.6-enterprise", "11.4-enterprise", "11.8-enterprise")
+cs_package_manager_dev_product = "10.6-enterprise"
+
 dev_drone_key = ""
 
 create_shared_efs = false

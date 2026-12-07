@@ -24,6 +24,7 @@
   - name: "Install MariaDB ColumnStore via cs_package_manager"
     command: >-
       bash /usr/local/bin/cs_package_manager.sh install {{ cs_package_manager_custom_version }} --with-dev
+      {% if cs_package_manager_custom_version.split() | first | default('') == 'dev' and cs_package_manager_dev_product is defined and cs_package_manager_dev_product != "" %}--product {{ cs_package_manager_dev_product }}{% endif %}
       {% if dev_drone_key is defined and dev_drone_key != "" %}-dev {{ dev_drone_key }}{% endif %}
     register: cs_install_output
 

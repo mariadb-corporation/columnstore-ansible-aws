@@ -112,6 +112,7 @@ resource "local_file" "AnsibleVariables" {
       aws_maxscale_instance_size= var.aws_maxscale_instance_size,
       mariadb_has_nvme         = can(regex("d\\.metal", var.aws_mariadb_instance_size)) ? true : false,
       cs_package_manager_custom_version = var.cs_package_manager_custom_version,
+      cs_package_manager_dev_product = var.cs_package_manager_dev_product,
       dev_drone_key            = var.dev_drone_key,
       reboot                   = var.reboot,
       create_shared_efs        = var.create_shared_efs,
